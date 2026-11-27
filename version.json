@@ -1,5 +1,5 @@
 {
-  "version": "9.9",
+  "version": "1.1",
   "download_url": "https://github.com/Emodidome/Grade_Viz/releases/latest",
   "features": [
     "Load student scores from Excel .xlsx workbooks",
