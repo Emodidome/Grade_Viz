@@ -3,6 +3,10 @@
 import os
 import tkinter as tk
 from tkinter import filedialog, font as tkfont, ttk
+import json
+import threading
+import urllib.request
+import webbrowser
 
 import matplotlib
 from cycler import cycler
@@ -13,27 +17,30 @@ from matplotlib.lines import Line2D
 colorA, colorB, colorBonus = "blue", "gold", "lightblue"
 
 # --- Palette -----------------------------------------------------------------
-# BG = "#EEF0F4"        # window background (cool light grey)
-# CARD = "#FFFFFF"      # panels
-# INK = "#1F2430"       # primary text
-# MUTED = "#6B7280"     # secondary text
-# LINE = "#DCE0E8"      # borders and gridlines
-# ACCENT = "#3F5EFB"    # primary button / focus
-# ACCENT_HOVER = "#314ADB"
-# ACCENT_SOFT = "#E8ECFF"
-# DANGER = "#C2410C"
-# DANGER_BG = "#FEF1EA"
+BG = "#EEF0F4"        # window background (cool light grey)
+CARD = "#FFFFFF"      # panels
+INK = "#1F2430"       # primary text
+MUTED = "#6B7280"     # secondary text
+LINE = "#DCE0E8"      # borders and gridlines
+ACCENT = "#3F5EFB"    # primary button / focus
+ACCENT_HOVER = "#314ADB"
+ACCENT_SOFT = "#E8ECFF"
+DANGER = "#C2410C"
+DANGER_BG = "#FEF1EA"
 
-BG = "#12141A"
-CARD = "#1C1F27"
-INK = "#E6E8EE"
-MUTED = "#9AA1AF"
-LINE = "#2E333D"
-ACCENT = "#6C86FF"
-ACCENT_HOVER = "#8398FF"
-ACCENT_SOFT = "#262C45"
-DANGER = "#FB923C"
-DANGER_BG = "#3A2418"
+# BG = "#12141A"
+# CARD = "#1C1F27"
+# INK = "#E6E8EE"
+# MUTED = "#9AA1AF"
+# LINE = "#2E333D"
+# ACCENT = "#6C86FF"
+# ACCENT_HOVER = "#8398FF"
+# ACCENT_SOFT = "#262C45"
+# DANGER = "#FB923C"
+# DANGER_BG = "#3A2418"
+
+APP_VERSION = "1.1"
+VERSION_URL = "https://raw.githubusercontent.com/Emodidome/Grade_Viz/main/version.json"
 
 def _pick_font(root, candidates, fallback="TkDefaultFont"):
     """Return the first installed font family from candidates."""
@@ -101,7 +108,22 @@ def _tidy_plot(ax):
         handlelength=1.2, handletextpad=0.6, labelspacing=0.7,
     )
 
+def _version_tuple(text):
+    """'1.2.3' -> (1, 2, 3) so versions compare correctly."""
+    try:
+        return tuple(int(part) for part in str(text).split("."))
+    except ValueError:
+        return (0,)
 
+def _fetch_update_info():
+    """Return the parsed version.json, or None if anything goes wrong."""
+    try:
+        with urllib.request.urlopen(VERSION_URL, timeout=5) as response:
+            return json.load(response)
+    except Exception as error:
+        print("Update check failed:", error)
+        return None
+    
 def run_window(load_data, compute_scores, format_summary, plot_scores):
     """Create the grade visualizer window and connect it to the analyzer."""
     root = tk.Tk()
@@ -395,6 +417,60 @@ def run_window(load_data, compute_scores, format_summary, plot_scores):
 
     controls.rowconfigure(8, weight=0)
     controls.rowconfigure(9, weight=1)
+
+    # --- Update notice (popup) -----------------------------------------------
+    def show_update(info):
+        if not info or _version_tuple(info.get("version")) <= _version_tuple(APP_VERSION):
+            return
+        url = info.get("download_url", "")
+        features = "\n".join(f"•  {item}" for item in info.get("features", []))
+        guide = (
+            "1. Click Download. A web page opens (no GitHub account or sign-in needed).\n"
+            "2. Scroll to “Assets” and click the file ending in .exe.\n"
+            "3. If your browser or Windows warns about the file, choose “Keep”, "
+            "then “More info” → “Run anyway”. This is normal for a small independent app.\n"
+            "4. Close this app, open the downloaded file and follow the installer."
+        )
+
+        win = tk.Toplevel(root, bg=BG)
+        win.title("Update available")
+        win.resizable(False, False)
+        win.transient(root)
+        box = ttk.Frame(win, style="Card.TFrame", padding=24)
+        box.pack(padx=18, pady=18)
+
+        ttk.Label(box, text=f"Version {info['version']} is available",
+                  style="Title.TLabel").pack(anchor="w")
+        ttk.Label(box, text=features, wraplength=420, justify="left").pack(
+            anchor="w", pady=(12, 16))
+        ttk.Label(box, text="How to update", style="Field.TLabel").pack(anchor="w")
+        ttk.Label(box, text=guide, style="Muted.TLabel", wraplength=420,
+                  justify="left").pack(anchor="w", pady=(4, 20))
+
+        row = ttk.Frame(box, style="Card.TFrame")
+        row.pack(anchor="w")
+        ttk.Button(row, text="Download", style="Primary.TButton",
+                   command=lambda: webbrowser.open(url)).pack(side="left")
+        ttk.Button(row, text="Maybe later", style="Secondary.TButton",
+                   command=win.destroy).pack(side="left", padx=(10, 0))
+
+        win.update_idletasks()
+        x = root.winfo_rootx() + (root.winfo_width() - win.winfo_reqwidth()) // 2
+        y = root.winfo_rooty() + (root.winfo_height() - win.winfo_reqheight()) // 2
+        win.geometry(f"+{max(x, 0)}+{max(y, 0)}")
+
+    result = []
+    threading.Thread(
+        target=lambda: result.append(_fetch_update_info()), daemon=True
+    ).start()
+
+    def poll_update():
+        if result:
+            show_update(result[0])
+        else:
+            root.after(300, poll_update)
+
+    poll_update()
 
     root.update_idletasks()
     width, height = root.winfo_width(), root.winfo_height()
